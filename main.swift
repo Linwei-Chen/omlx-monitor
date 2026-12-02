@@ -21,6 +21,7 @@ final class MenuController: NSObject, NSApplicationDelegate {
     private let display = DisplayModel()
     private var readoutChanges: AnyCancellable?
     private var settingsWindow: NSWindow?
+    private var connectionWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         status = NSStatusBar.system.statusItem(withLength: display.appearance.width)
@@ -35,6 +36,7 @@ final class MenuController: NSObject, NSApplicationDelegate {
         menu.addItem(decodeLine)
         menu.addItem(.separator())
         menu.addItem(withTitle: "菜单栏显示设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "连接与管理密钥…", action: #selector(showConnection), keyEquivalent: "").target = self
         menu.addItem(withTitle: "清除本次平均", action: #selector(clearAverage), keyEquivalent: "").target = self
         menu.addItem(withTitle: "退出 oMLX Monitor", action: #selector(quit), keyEquivalent: "q").target = self
         status.menu = menu
@@ -42,14 +44,23 @@ final class MenuController: NSObject, NSApplicationDelegate {
             .map { StatusReadout($0, $1) }
             .removeDuplicates()
             .sink { [weak self] in self?.drawReadout($0) }
+        beginPolling()
+    }
+
+    private func beginPolling() {
+        task?.cancel()
+        problem = "正在连接 oMLX"
+        meter = Meter()
         render()
         task = Task {
             while !Task.isCancelled {
                 do {
                     let activity = try await client.fetch()
+                    guard !Task.isCancelled else { return }
                     meter.ingest(activity, at: ProcessInfo.processInfo.systemUptime)
                     problem = nil
                 } catch {
+                    guard !Task.isCancelled else { return }
                     meter.interrupt()
                     problem = error is URLError ? "连接不到 oMLX，正在重试" : error.localizedDescription
                 }
@@ -100,6 +111,25 @@ final class MenuController: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
+    @objc private func showConnection() {
+        if let window = connectionWindow, window.isVisible {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "oMLX Monitor · 连接与管理密钥"
+        window.contentViewController = NSHostingController(rootView: ConnectionSettings(client: client) { [weak self] in
+            self?.beginPolling()
+        })
+        window.setContentSize(NSSize(width: 420, height: 245))
+        window.isReleasedWhenClosed = false
+        window.center()
+        connectionWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
     @objc private func clearAverage() {
         meter = Meter()
         render()
@@ -108,7 +138,22 @@ final class MenuController: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) { task?.cancel() }
 }
 
-if CommandLine.arguments.contains("--check") {
+if CommandLine.arguments.dropFirst().first == "--set-monitor-key-stdin" {
+    guard CommandLine.arguments.count == 3, let port = Int(CommandLine.arguments[2]), isatty(STDIN_FILENO) == 0 else {
+        print("请使用标准输入管道传入管理密钥，并指定本机端口")
+        exit(2)
+    }
+    Task {
+        do {
+            let data = FileHandle.standardInput.readDataToEndOfFile()
+            guard let key = String(data: data, encoding: .utf8) else { throw MonitorError.invalidKey }
+            try await ActivityClient().validateAndSave(port: port, key: key)
+            print("活动接口已验证，独立密钥已存入本机钥匙串")
+            exit(0)
+        } catch { print(error.localizedDescription); exit(1) }
+    }
+    dispatchMain()
+} else if CommandLine.arguments.contains("--check") {
     Task {
         let client = ActivityClient()
         var meter = Meter()

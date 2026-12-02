@@ -4,11 +4,19 @@
 
 ## 安装
 
-1. 在运行 oMLX 的 Apple Silicon Mac 上，从 [GitHub Releases](https://github.com/Linwei-Chen/omlx-monitor/releases/latest) 下载 ZIP。
+1. 在 Apple Silicon Mac 上，从 [GitHub Releases](https://github.com/Linwei-Chen/omlx-monitor/releases/latest) 下载 ZIP。
 2. 解压，把 **oMLX Monitor.app** 拖入「应用程序」，双击打开。读数位于顶部菜单栏。点击读数进入「菜单栏显示设置…」。
 3. 发行包使用本地签名，未经 Apple 公证。如果系统拦截，核对下载来源后，可在「系统设置 → 隐私与安全性」允许打开，或按下文从源码构建。
 
-支持 macOS 13 及以上。已验证 oMLX 0.8.5.dev1，包括通过 oMLX 启动的 Splash。监控器会从当前用户的 `~/.omlx/settings.json` 读取端口及认证设置，访问回环地址上的 `/admin/api/activity`。退出监控器后，原有推理服务继续工作。
+支持 macOS 13 及以上。已验证 oMLX 0.8.5.dev1，包括通过 oMLX 启动的 Splash。默认从当前用户的 `~/.omlx/settings.json` 读取端口及认证设置，访问回环地址上的 `/admin/api/activity`。退出监控器后，原有推理服务继续工作。
+
+## 用 SSH 转发监控另一台 Mac
+
+先将运行 oMLX 的 Mac 的服务端口转发到本机回环地址。点击菜单栏 → **连接与管理密钥…**，填入转发的本机端口和远端 oMLX 管理密钥，点击 **验证并保存**。验证使用只读活动接口。验证失败时保留原设置。
+
+独立端口和密钥保存在本机钥匙串。独立模式只连接指定的回环端口，认证失败时会提示错误。请为隧道保留专用监听端口。选择 **清除独立密钥，使用本机配置** 可切回默认模式。监控器不会写入 oMLX 配置文件。
+
+也支持用管道将密钥交给安装包中的 `OMLXMonitor --set-monitor-key-stdin <本机端口>`。密钥只从标准输入读取，命令参数中只需指定端口。
 
 ## 显示与统计
 
